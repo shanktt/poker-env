@@ -443,6 +443,92 @@ export function buildReplay(events: PokerEvent[]): Replay {
   return { runStart, runEnd, seatCount, seats, hands };
 }
 
+// --- seat conversation trace -------------------------------------------------------
+
+/** Mirrors `buildInstructions` in src/harness/agent.ts. */
+export function buildInstructions(displayName: string, enableBash: boolean, anonymizeSeats = true): string {
+  return [
+    `You are ${displayName}, a player in a No-Limit Texas Hold'em cash game against other AI agents.`,
+    'Your objective is to maximize your expected chip winnings (EV) over many hands. Every chip counts the same; there are no prizes for survival.',
+    '',
+    'Rules: standard NLHE. Blinds (and any ante) are posted automatically. Stacks may be topped up between hands per the table rebuy policy.',
+    anonymizeSeats
+      ? 'Seats are anonymous; other players may adapt to you just as you can adapt to them.'
+      : 'Other players may adapt to you just as you can adapt to them.',
+    '',
+    'Each user message contains everything public that happened since your last turn (actions, board cards, showdowns and results of previous hands),',
+    'followed by your current decision: position, hole cards, board, stacks, pot and the exact legal actions.',
+    '',
+    'Tools:',
+    '- submit_action(action, amount?): action is one of fold | check | call | bet | raise | all_in. For bet/raise, amount is the TOTAL',
+    '  you are putting in this street ("raise to"), within the legal min/max shown. An illegal action is rejected with the legal options; fix it and resubmit.',
+    ...(enableBash
+      ? [
+          '- bash(command): runs in your private workspace. history.log is the readable history of everything you have seen; history.jsonl is the',
+          '  same as structured JSON lines; scratch/ persists between turns for your own notes, opponent models or scripts. Use it whenever it helps.',
+        ]
+      : []),
+    '',
+    'You must finish every turn by calling submit_action exactly once with a legal action.',
+  ].join('\n');
+}
+
+/** Mirrors `trimNotice` in src/harness/context.ts. */
+export const trimNotice = (throughHand: number) =>
+  `Earlier context (Hands 1–${throughHand}) was trimmed to stay within your context budget. Full visible hand ` +
+  'history remains on disk in history.log and history.jsonl, and your notes remain in scratch/.';
+
+export interface SeatTurn {
+  handIndex: number;
+  stepIdx: number;
+  handNumber: number;
+  street: Street;
+  decision: DecisionEvent;
+  action?: NormalizedAction;
+}
+
+export interface ActiveSeatTurn extends SeatTurn {
+  isCurrent: boolean;
+  reasoningPruned: boolean;
+}
+
+export interface SeatTrace {
+  systemPrompt: string;
+  trimmedThroughHand: number;
+  trimmedTurns: SeatTurn[];
+  activeTurns: ActiveSeatTurn[];
+}
+
+/** Reconstructs the conversation `seat`'s agent held going into step `stepId` of hand `handIndex`. */
+export function buildSeatTrace(replay: Replay, handIndex: number, stepId: number, seat: number): SeatTrace {
+  const cfg = replay.seats[seat];
+  const anonymize = (replay.runStart?.config.anonymizeSeats as boolean | undefined) ?? true;
+  const systemPrompt = buildInstructions(cfg.displayName, cfg.enableBash ?? false, anonymize);
+
+  const turns: SeatTurn[] = [];
+  let trimmedThroughHand = 0;
+  let trimStepId = -1;
+  for (const hand of replay.hands.slice(0, handIndex + 1)) {
+    hand.steps.forEach((s, stepIdx) => {
+      if (s.kind !== "turn" || s.seat !== seat || !s.decision || s.id > stepId) return;
+      turns.push({ handIndex: hand.index, stepIdx, handNumber: hand.handNumber, street: s.street, decision: s.decision, action: s.action });
+      if (s.decision.contextTrimmed) {
+        trimmedThroughHand = s.decision.contextTrimmed.trimmedThroughHand;
+        trimStepId = s.id;
+      }
+    });
+  }
+  const idOf = (t: SeatTurn) => replay.hands[t.handIndex].steps[t.stepIdx].id;
+  return {
+    systemPrompt,
+    trimmedThroughHand,
+    trimmedTurns: turns.filter((t) => t.handNumber <= trimmedThroughHand),
+    activeTurns: turns
+      .filter((t) => t.handNumber > trimmedThroughHand)
+      .map((t) => ({ ...t, isCurrent: idOf(t) === stepId, reasoningPruned: idOf(t) < trimStepId })),
+  };
+}
+
 export function matchesFilter(h: HandReplay, f: HandFilter): boolean {
   switch (f) {
     case "all": return true;

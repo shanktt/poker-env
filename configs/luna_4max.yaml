@@ -1,0 +1,17 @@
+# Live OpenAI GPT-6 Luna 4-max cash game (10 hands)
+seed: 101
+hands: 10
+table:
+  smallBlind: 1
+  bigBlind: 2
+  startingStack: 200
+  rebuyMode: auto_topup
+anonymizeSeats: true
+context:
+  highWatermarkTokens: 60000
+  lowWatermarkTokens: 20000
+seats:
+  - { name: luna-1, provider: openai, model: gpt-6-luna, reasoningEffort: medium }
+  - { name: luna-2, provider: openai, model: gpt-6-luna, reasoningEffort: medium }
+  - { name: luna-3, provider: openai, model: gpt-6-luna, reasoningEffort: medium }
+  - { name: luna-4, provider: openai, model: gpt-6-luna, reasoningEffort: medium }

@@ -3,6 +3,12 @@ import { loadConfig } from './config.ts';
 import type { RunEvent } from './events.ts';
 import { runSuite } from './runner.ts';
 
+try {
+  process.loadEnvFile();
+} catch {
+  // .env is optional; keys may already be in process.env
+}
+
 const USAGE = 'Usage:\n  npm run cli -- run <config.yaml>\n  npm run cli -- analyze <run_dir...> [--json]';
 
 function progress(totalHands: number, names: Record<number, string>) {

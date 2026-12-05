@@ -1,0 +1,20 @@
+# Live DeepSeek V4.1 Flash 4-max cash game (10 hands) via OpenRouter, pinned to specific upstream providers.
+seed: 202
+hands: 10
+table:
+  smallBlind: 1
+  bigBlind: 2
+  startingStack: 200
+  rebuyMode: auto_topup
+anonymizeSeats: true
+context:
+  highWatermarkTokens: 60000
+  lowWatermarkTokens: 20000
+x-routing: &routing
+  order: ["deepinfra/fp8", "cohere/fp8", "cloudflare", "pareto-inference/fp8", "fireworks/flex"]
+  ignore: ["siliconflow/fp8", "google-vertex/global", "featherless/fp8", "near-ai", "sail-research/fp4", "sail-research/fp4/us"]
+seats:
+  - { name: dsv41-1, provider: openrouter, model: deepseek/deepseek-v4.1-flash-1017, reasoningEffort: low, openrouterProvider: *routing }
+  - { name: dsv41-2, provider: openrouter, model: deepseek/deepseek-v4.1-flash-1017, reasoningEffort: low, openrouterProvider: *routing }
+  - { name: dsv41-3, provider: openrouter, model: deepseek/deepseek-v4.1-flash-1017, reasoningEffort: low, openrouterProvider: *routing }
+  - { name: dsv41-4, provider: openrouter, model: deepseek/deepseek-v4.1-flash-1017, reasoningEffort: low, openrouterProvider: *routing }

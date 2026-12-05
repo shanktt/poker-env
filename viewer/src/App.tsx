@@ -344,6 +344,7 @@ export default function App() {
               tab={tab}
               onTab={setTab}
               onJump={(s) => setPos({ h: pos.h, s })}
+              onJumpToHandStep={(h, s) => setPos({ h, s })}
             />
           </main>
         ) : (

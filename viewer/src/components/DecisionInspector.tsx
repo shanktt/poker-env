@@ -1,9 +1,11 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import type { HandReplay, Replay, ReplayStep } from "../replay";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { ActiveSeatTurn, HandReplay, Replay, ReplayStep, SeatTrace, SeatTurn } from "../replay";
 import {
   ACTION_LABEL,
   STREET_LABEL,
+  buildSeatTrace,
   bySeat,
+  trimNotice,
   canSeeCards,
   decisionUsage,
   fmtChips,
@@ -33,6 +35,7 @@ interface Props {
   tab: InspectorTab;
   onTab: (t: InspectorTab) => void;
   onJump: (idx: number) => void;
+  onJumpToHandStep: (handIndex: number, stepIdx: number) => void;
 }
 
 export function DecisionInspector(p: Props) {
@@ -44,10 +47,12 @@ export function DecisionInspector(p: Props) {
     : [["thought", "Summary"], ["log", "Hand Log"]];
   const tab = tabs.some(([t]) => t === p.tab) ? p.tab : "thought";
 
+  const [promptView, setPromptView] = useState<PromptView>("turn");
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (tab !== "log") bodyRef.current?.scrollTo({ top: 0 });
-  }, [step.id, tab]);
+    // Full context scrolls itself to the current turn.
+    if (tab === "thought" || (tab === "prompt" && promptView === "turn")) bodyRef.current?.scrollTo({ top: 0 });
+  }, [step.id, tab, promptView]);
 
   return (
     <aside className="inspector">
@@ -84,7 +89,18 @@ export function DecisionInspector(p: Props) {
             ) : tab === "thought" ? (
               <ThoughtTab d={step.decision} />
             ) : (
-              <PromptTab d={step.decision} cfg={replay.seats[step.seat]} />
+              <PromptTab
+                d={step.decision}
+                cfg={replay.seats[step.seat]}
+                replay={replay}
+                handIndex={hand.index}
+                stepId={step.id}
+                seat={step.seat}
+                view={promptView}
+                onView={setPromptView}
+                onJumpToHandStep={p.onJumpToHandStep}
+                onThought={() => p.onTab("thought")}
+              />
             )}
           </PrivateGate>
         ) : step.kind === "hand_start" ? (
@@ -321,7 +337,23 @@ function GenericToolCall({ tc }: { tc: ToolCall }) {
 
 // --- prompt & context ---------------------------------------------------------
 
-function PromptTab({ d, cfg }: { d: DecisionEvent; cfg?: SeatConfig }) {
+type PromptView = "turn" | "full";
+
+interface PromptTabProps {
+  d: DecisionEvent;
+  cfg?: SeatConfig;
+  replay: Replay;
+  handIndex: number;
+  stepId: number;
+  seat: number;
+  view: PromptView;
+  onView: (v: PromptView) => void;
+  onJumpToHandStep: (handIndex: number, stepIdx: number) => void;
+  onThought: () => void;
+}
+
+function PromptTab({ d, cfg, replay, handIndex, stepId, seat, view, onView, onJumpToHandStep, onThought }: PromptTabProps) {
+  const trace = useMemo(() => buildSeatTrace(replay, handIndex, stepId, seat), [replay, handIndex, stepId, seat]);
   const high = cfg?.context?.highWatermarkTokens;
   const low = cfg?.context?.lowWatermarkTokens;
   const before = d.contextTokensBefore;
@@ -364,11 +396,126 @@ function PromptTab({ d, cfg }: { d: DecisionEvent; cfg?: SeatConfig }) {
         </div>
       </div>
       <div className="block">
-        <div className="block-label">Prompt delta</div>
-        <pre className="prompt-pre">{d.promptDelta || "(empty)"}</pre>
+        <div className="block-head">
+          <div className="block-label">{view === "turn" ? "Prompt delta" : "Conversation"}</div>
+          <span className="grow" />
+          <div className="seg">
+            <button type="button" className={view === "turn" ? "on" : ""} onClick={() => onView("turn")}>
+              This turn
+            </button>
+            <button type="button" className={view === "full" ? "on" : ""} onClick={() => onView("full")}>
+              Full context <span className="muted">· {trace.activeTurns.length} turn{trace.activeTurns.length === 1 ? "" : "s"}</span>
+            </button>
+          </div>
+        </div>
+        {view === "turn" ? (
+          <pre className="prompt-pre">{d.promptDelta || "(empty)"}</pre>
+        ) : (
+          <FullContext trace={trace} onJump={onJumpToHandStep} onThought={onThought} />
+        )}
       </div>
     </div>
   );
+}
+
+function FullContext({ trace, onJump, onThought }: { trace: SeatTrace; onJump: (h: number, s: number) => void; onThought: () => void }) {
+  const [sysOpen, setSysOpen] = useState(false);
+  const [trimOpen, setTrimOpen] = useState(false);
+  const currentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    currentRef.current?.scrollIntoView({ block: "start" });
+  }, [trace]);
+  const n = trace.trimmedTurns.length;
+  return (
+    <div className="trace">
+      <div className="msg">
+        <button type="button" className="msg-head msg-toggle" onClick={() => setSysOpen(!sysOpen)}>
+          <span className="msg-role">System</span>
+          <span>System instructions</span>
+          <span className="grow" />
+          <span className="muted">{sysOpen ? "Hide" : "Show"}</span>
+        </button>
+        {sysOpen && <pre className="prompt-pre">{trace.systemPrompt}</pre>}
+      </div>
+
+      {trace.trimmedThroughHand > 0 && (
+        <div className="msg msg-notice">
+          <div className="msg-head">
+            <span className="msg-role">User</span>
+            <span>Trim notice</span>
+          </div>
+          <pre className="prompt-pre">{trimNotice(trace.trimmedThroughHand)}</pre>
+          {n > 0 && (
+            <button type="button" className="link-btn" onClick={() => setTrimOpen(!trimOpen)}>
+              {trimOpen ? "Hide" : "Inspect"} {n} trimmed turn{n === 1 ? "" : "s"}
+            </button>
+          )}
+          {trimOpen && (
+            <div className="trace trace-trimmed">
+              {trace.trimmedTurns.map((t) => (
+                <TraceTurn key={`${t.handIndex}-${t.stepIdx}`} t={{ ...t, isCurrent: false, reasoningPruned: false }} onJump={onJump} trimmed />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {trace.activeTurns.map((t) => (
+        <div key={`${t.handIndex}-${t.stepIdx}`} ref={t.isCurrent ? currentRef : undefined}>
+          <TraceTurn t={t} onJump={onJump} onThought={onThought} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TraceTurn({ t, onJump, onThought, trimmed }: { t: ActiveSeatTurn; onJump: (h: number, s: number) => void; onThought?: () => void; trimmed?: boolean }) {
+  const kind = actionKindOf(t);
+  const amt = t.action?.amount ?? t.decision.chosenAction.amount;
+  const label = `${ACTION_LABEL[kind]}${amt != null && kind !== "fold" && kind !== "check" ? ` ${fmtChips(amt)}` : ""}`;
+  const calls = t.decision.steps.flatMap((s) => s.toolCalls ?? []);
+  return (
+    <section className={`tturn${t.isCurrent ? " current" : ""}${trimmed ? " trimmed" : ""}`}>
+      <button type="button" className="tturn-head mono" onClick={() => onJump(t.handIndex, t.stepIdx)} disabled={t.isCurrent}>
+        <span>Hand {t.handNumber} · {STREET_LABEL[t.street]}</span>
+        <span className="grow" />
+        {t.isCurrent ? <span className="tag">Current turn</span> : <span className={`action-pill ap-${kind}`}>{label}</span>}
+      </button>
+
+      <div className="msg">
+        <div className="msg-head"><span className="msg-role">User</span></div>
+        {t.isCurrent ? (
+          <pre className="prompt-pre">{t.decision.promptDelta || "(empty)"}</pre>
+        ) : (
+          <Clamped text={t.decision.promptDelta || "(empty)"} className="prompt-pre" />
+        )}
+      </div>
+
+      {t.isCurrent ? (
+        <div className="tturn-foot">
+          → Model responded with <span className={`action-pill ap-${kind}`}>{label}</span> (see{" "}
+          <button type="button" className="link-btn inline" onClick={onThought}>Thought &amp; Tools</button>)
+        </div>
+      ) : (
+        <div className="msg">
+          <div className="msg-head"><span className="msg-role">Assistant</span></div>
+          {t.reasoningPruned ? (
+            <div className="muted small">reasoning pruned on trim</div>
+          ) : (
+            t.decision.steps.map((s, i) =>
+              s.reasoningText ? <Clamped key={i} text={s.reasoningText.trim()} className="trace-reasoning" /> : null,
+            )
+          )}
+          {t.decision.steps.map((s, i) => (s.text ? <Clamped key={i} text={s.text.trim()} className="trace-text" /> : null))}
+          {calls.map((tc, j) => (isBash(tc.toolName) ? <BashCall key={j} tc={tc} /> : <GenericToolCall key={j} tc={tc} />))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function actionKindOf(t: SeatTurn) {
+  return stepActionKind({ kind: "turn", decision: t.decision, action: t.action } as ReplayStep)!;
 }
 
 function formatLegal(v: unknown): string {

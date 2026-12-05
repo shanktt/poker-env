@@ -1,7 +1,8 @@
-/** Direct provider packages with reasoning + prompt-caching options, plus the $0 mock provider. */
+/** Direct provider packages (plus OpenRouter chat completions with provider pinning) with reasoning + prompt-caching options, plus the $0 mock provider. */
 import { anthropic, type AnthropicLanguageModelOptions } from '@ai-sdk/anthropic';
 import { google, type GoogleLanguageModelOptions } from '@ai-sdk/google';
 import { openai, type OpenAILanguageModelResponsesOptions } from '@ai-sdk/openai';
+import { openrouter, type OpenRouterProviderOptions } from '@openrouter/ai-sdk-provider';
 import { xai, type XaiLanguageModelResponsesOptions } from '@ai-sdk/xai';
 import type { generateText, LanguageModel } from 'ai';
 import type { SeatConfig } from '../config.ts';
@@ -71,6 +72,20 @@ export function resolveModel(seat: SeatConfig, ctx: ResolveContext): ResolvedMod
           } satisfies XaiLanguageModelResponsesOptions,
         },
       };
+    case 'openrouter': {
+      const routing = seat.openrouterProvider;
+      return {
+        // Chat completions: the provider replays `reasoning_details` on assistant turns across steps.
+        model: openrouter.chat(seat.model, {
+          ...(routing && {
+            provider: { order: routing.order, only: routing.only, ignore: routing.ignore, allow_fallbacks: routing.allowFallbacks },
+          }),
+          ...(effort && { reasoning: { effort: effort as Extract<OpenRouterProviderOptions['reasoning'], { effort: unknown }>['effort'] } }),
+          // OpenRouter's sticky-routing / session key (supersedes the OpenAI-style `prompt_cache_key`).
+          extraBody: { session_id: ctx.promptCacheKey },
+        }),
+      };
+    }
     case 'mock':
       return { model: createMockModel(seat.model as MockPolicy, ctx.mockSeed, ctx.current) };
   }

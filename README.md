@@ -27,7 +27,9 @@ npm run typecheck && npm test
 ```
 
 For real models set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `XAI_API_KEY` and start
-from `configs/example_frontier_4max.yaml`. Mock seats use `provider: mock` with `model:` one of
+from `configs/example_frontier_4max.yaml`. For OpenRouter seats (`provider: openrouter`) set `OPENROUTER_API_KEY`;
+`configs/deepseek_v41_4max.yaml` shows upstream pinning via `openrouterProvider: { order, only, ignore, allowFallbacks }`
+(sent as OpenRouter's `provider` routing object, with `reasoningEffort` sent as `reasoning.effort`). Mock seats use `provider: mock` with `model:` one of
 `random | tight | aggressive | calling_station | bash_inspector`.
 
 ## How it works

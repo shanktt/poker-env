@@ -11,10 +11,19 @@ const ContextConfig = z.object({
 
 export const SeatConfig = z.object({
   name: z.string(),
-  provider: z.enum(['openai', 'anthropic', 'google', 'xai', 'mock']),
+  provider: z.enum(['openai', 'anthropic', 'google', 'xai', 'openrouter', 'mock']),
   /** Provider model id; for `mock`, the policy name. */
   model: z.string(),
   reasoningEffort: z.string().optional(),
+  /** OpenRouter provider routing (https://openrouter.ai/docs/guides/routing/provider-selection). */
+  openrouterProvider: z
+    .object({
+      order: z.array(z.string()).optional(),
+      only: z.array(z.string()).optional(),
+      ignore: z.array(z.string()).optional(),
+      allowFallbacks: z.boolean().optional(),
+    })
+    .optional(),
   enableBash: z.boolean().default(true),
   context: ContextConfig.partial().optional(),
 });
