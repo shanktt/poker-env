@@ -1,0 +1,39 @@
+# Frontier template. Needs OPENAI_API_KEY, ANTHROPIC_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, XAI_API_KEY.
+# Model ids are examples; set them to whatever your accounts serve.
+seed: 7
+hands: 200
+rotateSeats: true          # replay identical decks with every player in every seat (4 runs)
+table:
+  smallBlind: 1
+  bigBlind: 2
+  startingStack: 200
+  rebuyMode: auto_topup
+anonymizeSeats: true
+logRawPayloads: false
+context:                   # table default, overridable per seat
+  highWatermarkTokens: 60000
+  lowWatermarkTokens: 20000
+agent:
+  maxSteps: 12
+  maxIllegalActionRetries: 2
+  maxInfraRetries: 3
+  bashTimeoutMs: 10000
+seats:
+  - name: gpt-5.2
+    provider: openai
+    model: gpt-5.2
+    reasoningEffort: medium
+  - name: claude-opus-4.5
+    provider: anthropic
+    model: claude-opus-4-5
+    reasoningEffort: medium
+    context: { highWatermarkTokens: 100000, lowWatermarkTokens: 40000 }
+  - name: gemini-3-pro
+    provider: google
+    model: gemini-3-pro-preview
+    reasoningEffort: high
+  - name: grok-4
+    provider: xai
+    model: grok-4
+    reasoningEffort: high
+    context: { highWatermarkTokens: 40000 }

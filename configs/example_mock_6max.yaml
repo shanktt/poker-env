@@ -1,0 +1,19 @@
+# $0 local run: all five mock policies (mock seats drive the real AI SDK harness path).
+seed: 42
+hands: 30
+table:
+  smallBlind: 1
+  bigBlind: 2
+  startingStack: 200
+  rebuyMode: auto_topup
+anonymizeSeats: true
+context:
+  highWatermarkTokens: 6000   # small on purpose so mock runs exercise hand-boundary trimming
+  lowWatermarkTokens: 2500
+seats:
+  - { name: mock-random, provider: mock, model: random }
+  - { name: mock-tight, provider: mock, model: tight }
+  - { name: mock-aggressive, provider: mock, model: aggressive }
+  - { name: mock-station, provider: mock, model: calling_station }
+  - { name: mock-bash-inspector, provider: mock, model: bash_inspector }
+  - { name: mock-tight-nobash, provider: mock, model: tight, enableBash: false }
